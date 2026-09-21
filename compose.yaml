@@ -1,0 +1,246 @@
+name: orchestrator-local
+
+x-control-env: &control-env
+  TEMPORAL_ADDRESS: temporal:7233
+  TEMPORAL_NAMESPACE: default
+  CONTROL_URL: http://api:8080
+  CONTROL_TOKEN: ${CONTROL_TOKEN:?run python3 scripts/dev-env.py}
+
+services:
+  postgres:
+    image: postgres:16.10-bookworm
+    environment:
+      POSTGRES_USER: orchestrator
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run python3 scripts/dev-env.py}
+      POSTGRES_DB: orchestrator
+    volumes: [app-db:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U orchestrator -d orchestrator"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  temporal-postgres:
+    image: postgres:16.10-bookworm
+    environment:
+      POSTGRES_USER: temporal
+      POSTGRES_PASSWORD: ${TEMPORAL_POSTGRES_PASSWORD:?run python3 scripts/dev-env.py}
+    volumes: [temporal-db:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U temporal"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  temporal:
+    image: temporalio/auto-setup:1.27.2
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_SEEDS: temporal-postgres
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: ${TEMPORAL_POSTGRES_PASSWORD}
+      DEFAULT_NAMESPACE: default
+    depends_on:
+      temporal-postgres: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, temporal, operator, cluster, health, --address, temporal:7233]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 20s
+    restart: unless-stopped
+
+  temporal-ui:
+    image: temporalio/ui:2.36.0
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_CORS_ORIGINS: http://localhost:${TEMPORAL_UI_PORT:-8088}
+    ports: ["127.0.0.1:${TEMPORAL_UI_PORT:-8088}:8080"]
+    depends_on:
+      temporal: {condition: service_healthy}
+    restart: unless-stopped
+
+  object-store:
+    image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
+    command: [server, /data, --console-address, ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-orchestrator-local}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?run python3 scripts/dev-env.py}
+    volumes: [artifacts:/data]
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:9000/minio/health/live]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  aws:
+    image: motoserver/moto:5.1.17
+    environment:
+      MOTO_PORT: 5000
+      MOTO_ALLOW_NONEXISTENT_REGION: "false"
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:5000/moto-api/', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  aws-init:
+    build: {context: ., dockerfile: deploy/aws-init/Dockerfile}
+    environment:
+      AWS_ENDPOINT_URL: http://aws:5000
+      S3_ENDPOINT: http://object-store:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-orchestrator-local}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      MODEL_MODE: ${MODEL_MODE:-deterministic}
+    depends_on:
+      aws: {condition: service_healthy}
+      object-store: {condition: service_healthy}
+    restart: "no"
+
+  api:
+    build: {context: ., dockerfile: go/Dockerfile}
+    image: orchestrator-local-go:dev
+    environment:
+      <<: *control-env
+      DATABASE_URL: postgres://orchestrator:${POSTGRES_PASSWORD}@postgres:5432/orchestrator?sslmode=disable
+      ORCH_API_KEY: ${ORCH_API_KEY:?run python3 scripts/dev-env.py}
+      EXECUTOR_CONTROL_TOKEN: ${EXECUTOR_CONTROL_TOKEN:?run python3 scripts/dev-env.py}
+      DISCOVERY_TOKEN: ${DISCOVERY_TOKEN:?run python3 scripts/dev-env.py}
+      REGISTRY_ALLOWED_ORIGINS: ${REGISTRY_ALLOWED_ORIGINS:-http://fixture-mcp:8090,http://fixture-a2a:8090}
+      S3_ENDPOINT: http://object-store:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-orchestrator-local}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      AWS_ENDPOINT_URL: http://aws:5000
+      AWS_REGION: us-east-1
+      AWS_EC2_METADATA_DISABLED: "true"
+    ports: ["127.0.0.1:${API_PORT:-18080}:8080"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      temporal: {condition: service_healthy}
+      aws-init: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:8080/readyz]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+  worker:
+    image: orchestrator-local-go:dev
+    entrypoint: [/usr/local/bin/worker]
+    environment:
+      <<: *control-env
+      EXECUTOR_ADDRESS: executor:50051
+      EXECUTOR_TOKEN: ${EXECUTOR_TOKEN:?run python3 scripts/dev-env.py}
+      HEALTH_BIND: ":8091"
+    depends_on:
+      api: {condition: service_healthy}
+      executor: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:8091/healthz]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 100s
+    restart: unless-stopped
+
+  agent:
+    build: {context: ., dockerfile: python/Dockerfile}
+    image: orchestrator-local-agent:dev
+    environment:
+      <<: *control-env
+      MODEL_MODE: ${MODEL_MODE:-deterministic}
+      MODEL_NAME: ${MODEL_NAME:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8081/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+  fixture-mcp:
+    build: {context: ., dockerfile: deploy/discovery-fixtures/Dockerfile}
+    image: orchestrator-local-discovery-fixtures:dev
+    environment:
+      MODE: mcp
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8090/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+  fixture-a2a:
+    image: orchestrator-local-discovery-fixtures:dev
+    environment:
+      MODE: a2a
+    depends_on:
+      fixture-mcp: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8090/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+  executor:
+    build: {context: ., dockerfile: rust/Dockerfile}
+    image: orchestrator-local-executor:dev
+    environment:
+      CONTROL_URL: http://api:8080
+      EXECUTOR_CONTROL_TOKEN: ${EXECUTOR_CONTROL_TOKEN}
+      EXECUTOR_TOKEN: ${EXECUTOR_TOKEN}
+      EXECUTOR_BIND: 0.0.0.0:50051
+      HEALTH_BIND: 0.0.0.0:8092
+      UPLOAD_ALLOWED_HOST: object-store:9000
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:8092/healthz]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+volumes:
+  app-db:
+  temporal-db:
+  artifacts:

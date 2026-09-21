@@ -1,0 +1,21 @@
+syntax = "proto3";
+package orchestrator.executor.v1;
+option go_package = "orchestrator/gen/executor/v1;executorv1";
+
+service Executor {
+  rpc Execute(ExecuteRequest) returns (ExecuteResponse);
+}
+
+message ExecuteRequest {
+  string schema_version = 1;
+  string run_id = 2;
+  string operation_id = 3;
+  string action_digest = 4;
+}
+
+message ExecuteResponse {
+  string operation_id = 1;
+  string artifact_key = 2;
+  string content_sha256 = 3;
+  string status = 4;
+}

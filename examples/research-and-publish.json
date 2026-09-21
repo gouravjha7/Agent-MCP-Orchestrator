@@ -1,0 +1,100 @@
+{
+  "api_version": "orchestrator/v1alpha1",
+  "kind": "WorkflowDefinition",
+  "name": "research-and-publish",
+  "version": "1.0.0",
+  "description": "Research a topic, review the report, and request approval before publishing an accepted report.",
+  "input_schema_ref": "schema:research-request@1",
+  "output_schema_ref": "schema:publication-result@1",
+  "policy_ref": "policy:team-research@1",
+  "entry_node": "research",
+  "limits": {
+    "max_model_requests": 20,
+    "max_tool_proposals": 40,
+    "max_cost_usd": "2.00",
+    "max_concurrent_children": 2,
+    "max_delegation_depth": 1,
+    "active_work_timeout_seconds": 1800,
+    "overall_timeout_seconds": 90000,
+    "approval_timeout_seconds": 86400
+  },
+  "nodes": [
+    {
+      "id": "research",
+      "kind": "agent",
+      "agent_ref": "agent:researcher@1",
+      "inputs": {
+        "topic": {"from": "run_input", "pointer": "/topic"}
+      },
+      "next": "review"
+    },
+    {
+      "id": "review",
+      "kind": "agent",
+      "agent_ref": "agent:reviewer@1",
+      "inputs": {
+        "topic": {"from": "run_input", "pointer": "/topic"},
+        "report_artifact_id": {
+          "from": "node_output",
+          "node_id": "research",
+          "pointer": "/report_artifact_id"
+        }
+      },
+      "next": "review_decision"
+    },
+    {
+      "id": "review_decision",
+      "kind": "branch",
+      "condition": {
+        "left": {"from": "node_output", "node_id": "review", "pointer": "/accepted"},
+        "operator": "equals",
+        "right": {"value": true}
+      },
+      "on_true": "publish",
+      "on_false": "revision_required"
+    },
+    {
+      "id": "publish",
+      "kind": "tool",
+      "tool_ref": "tool:knowledge-base/publish@1",
+      "inputs": {
+        "destination": {"from": "run_input", "pointer": "/destination"},
+        "report_artifact_id": {
+          "from": "node_output",
+          "node_id": "research",
+          "pointer": "/report_artifact_id"
+        }
+      },
+      "approval": {
+        "mode": "required",
+        "approver_scope": "knowledge-base:publish",
+        "bind_artifact_digests": true
+      },
+      "next": "published"
+    },
+    {
+      "id": "published",
+      "kind": "end",
+      "output": {
+        "status": {"value": "published"},
+        "publication_id": {
+          "from": "node_output",
+          "node_id": "publish",
+          "pointer": "/publication_id"
+        }
+      }
+    },
+    {
+      "id": "revision_required",
+      "kind": "end",
+      "output": {
+        "status": {"value": "revision_required"},
+        "feedback_artifact_id": {
+          "from": "node_output",
+          "node_id": "review",
+          "pointer": "/feedback_artifact_id"
+        }
+      }
+    }
+  ]
+}
