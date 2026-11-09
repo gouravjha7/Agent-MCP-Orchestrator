@@ -42,7 +42,7 @@ func main() {
 	defer app.Close()
 	go app.Dispatch(ctx)
 	go app.RefreshRegistry(ctx)
-	server := &http.Server{Addr: control.Env("HTTP_BIND", ":8080"), Handler: app.Routes(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	server := &http.Server{Addr: control.Env("HTTP_BIND", ":8080"), Handler: app.Routes(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 75 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
 		slog.Info("Go control API ready", "address", server.Addr)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {

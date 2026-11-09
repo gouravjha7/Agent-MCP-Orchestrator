@@ -1,5 +1,6 @@
 // Package discovery retrieves bounded, untrusted MCP and A2A capability metadata.
-// It never invokes tools or sends agent tasks. Allowed origins are an operator
+// Discover never invokes tools or sends agent tasks; CallA2A is a separate,
+// single-exchange transport helper used after execution admission. Allowed origins are an operator
 // trust boundary: their DNS and HTTP services must be controlled by the operator.
 package discovery
 

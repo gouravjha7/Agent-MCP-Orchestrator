@@ -2,7 +2,9 @@
 
 The Go API stores MCP server and A2A agent registrations in PostgreSQL, validates remote metadata, and publishes a shared capability catalog. The Python worker reads this catalog before an uncached model turn. Other agent systems can discover capabilities through REST or the orchestrator's read-only MCP endpoint.
 
-This implements registration and discovery. Executing registered MCP business tools, sending A2A tasks, stdio process launch, and autonomous multi-agent workflows remain separate execution features. The report workflow uses descriptions for planning and still executes only approved artifact publication.
+This module implements registration and discovery. The separate [capability workflow](n8n-integration.md) now executes approved MCP calls and A2A research tasks against real n8n services. The existing report workflow still uses descriptions only for planning and executes approved artifact publication. Stdio process launch and autonomous multi-agent workflows remain unimplemented.
+
+The [n8n integration guide](n8n-integration.md) covers the installed workflows, separate execution authorization, and supported protocol versions. Catalog discovery alone does not authorize execution.
 
 ## Local demonstration
 

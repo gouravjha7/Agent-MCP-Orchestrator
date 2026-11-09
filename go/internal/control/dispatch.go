@@ -79,6 +79,16 @@ func (s *Server) dispatchCommand(parent context.Context) bool {
 		return false
 	}
 	switch kind {
+	case "start-capability":
+		var input map[string]any
+		if err = json.Unmarshal(raw, &input); err == nil {
+			timeout, _ := input["approval_timeout_seconds"].(float64)
+			_, err = s.Temporal.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: workflowID(runID), TaskQueue: "workflow-go-v1", WorkflowExecutionTimeout: time.Duration(timeout+900) * time.Second, WorkflowIDReusePolicy: enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE}, "CapabilityWorkflow", input)
+			var exists *serviceerror.WorkflowExecutionAlreadyStarted
+			if errors.As(err, &exists) {
+				err = nil
+			}
+		}
 	case "start":
 		var input struct {
 			RunID   string `json:"run_id"`
@@ -102,7 +112,7 @@ func (s *Server) dispatchCommand(parent context.Context) bool {
 	}
 	if err != nil {
 		var missing *serviceerror.NotFound
-		if errors.As(err, &missing) && kind != "start" {
+		if errors.As(err, &missing) && kind != "start" && kind != "start-capability" {
 			var status string
 			if e := s.DB.QueryRow(ctx, `SELECT status FROM runs WHERE id=$1`, runID).Scan(&status); e == nil && terminal(status) {
 				err = nil
@@ -154,7 +164,7 @@ func (s *Server) publishEvent(parent context.Context) bool {
 func (s *Server) reconcile(parent context.Context) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
-	rows, err := s.DB.Query(ctx, `SELECT r.id FROM runs r JOIN commands c ON c.run_id=r.id AND c.kind='start' AND c.delivered WHERE r.status NOT IN ('SUCCEEDED','FAILED','CANCELLED','TIMED_OUT') ORDER BY r.updated_at LIMIT 50`)
+	rows, err := s.DB.Query(ctx, `SELECT r.id FROM runs r JOIN commands c ON c.run_id=r.id AND c.kind IN ('start','start-capability') AND c.delivered WHERE r.status NOT IN ('SUCCEEDED','FAILED','CANCELLED','TIMED_OUT') ORDER BY r.updated_at LIMIT 50`)
 	if err != nil {
 		return
 	}

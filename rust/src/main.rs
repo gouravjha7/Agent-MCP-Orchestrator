@@ -20,6 +20,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         executor_token: env::var("EXECUTOR_TOKEN")?,
         upload_allowed_host: env::var("UPLOAD_ALLOWED_HOST")
             .unwrap_or_else(|_| "object-store:9000".into()),
+        mcp_allowed_origins: env::var("MCP_ALLOWED_ORIGINS")
+            .unwrap_or_else(|_| "http://n8n:5678".into())
+            .split(',')
+            .filter(|value| !value.trim().is_empty())
+            .map(|value| Url::parse(value.trim()))
+            .collect::<Result<Vec<_>, _>>()?,
     };
     let executor = BoundedExecutor::new(config)?;
     let grpc_bind: SocketAddr = env::var("EXECUTOR_BIND")
@@ -43,17 +49,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let _ = health_shutdown.changed().await;
     });
     let grpc = Server::builder()
-        .timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(60))
         .concurrency_limit_per_connection(32)
         .add_service(
             ExecutorServer::new(executor)
                 .max_decoding_message_size(4096)
-                .max_encoding_message_size(4096),
+                .max_encoding_message_size(256 * 1024),
         )
         .serve_with_shutdown(grpc_bind, async move {
             let _ = grpc_shutdown.changed().await;
         });
-    tracing::info!(%grpc_bind, %health_bind, tool = "artifact.publish", "bounded executor listening");
+    tracing::info!(%grpc_bind, %health_bind, "bounded artifact and MCP executor listening");
     let grpc_task = async {
         grpc.await
             .map_err(|error| -> Box<dyn std::error::Error> { Box::new(error) })

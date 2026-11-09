@@ -131,7 +131,8 @@ def main():
     check("invalid Agent Cards, looping pagination, and unavailable servers remain undiscoverable")
 
     all_entries = request("GET", "/v1/discovery", role="reader")["entries"]
-    assert len(all_entries) == 8
+    fixture_ids = {mcp_id, modern["registration_id"], a2a["registration_id"], legacy["registration_id"]}
+    assert len([entry for entry in all_entries if entry["registration_id"] in fixture_ids]) == 8
     assert {e["kind"] for e in all_entries} == {"mcp", "a2a"}
     assert all("credential_ref" not in e and "endpoint" not in e for e in all_entries)
     cursor = ""

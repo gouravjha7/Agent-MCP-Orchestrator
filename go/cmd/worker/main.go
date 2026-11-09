@@ -49,11 +49,13 @@ func run() error {
 	}
 	workflowWorker := worker.New(temporalClient, temporalworker.WorkflowQueue, options)
 	workflowWorker.RegisterWorkflowWithOptions(temporalworker.ResearchPublishWorkflow, workflow.RegisterOptions{Name: temporalworker.WorkflowName})
+	workflowWorker.RegisterWorkflowWithOptions(temporalworker.CapabilityWorkflow, workflow.RegisterOptions{Name: temporalworker.CapabilityWorkflowName})
 	controlWorker := worker.New(temporalClient, temporalworker.ControlQueue, options)
 	controlWorker.RegisterActivityWithOptions(activities.SetStatus, activity.RegisterOptions{Name: temporalworker.StatusActivity})
 	controlWorker.RegisterActivityWithOptions(activities.Prepare, activity.RegisterOptions{Name: temporalworker.PrepareActivity})
 	toolWorker := worker.New(temporalClient, temporalworker.ToolQueue, options)
 	toolWorker.RegisterActivityWithOptions(activities.Publish, activity.RegisterOptions{Name: temporalworker.PublishActivity})
+	toolWorker.RegisterActivityWithOptions(activities.ExecuteCapability, activity.RegisterOptions{Name: temporalworker.CapabilityActivity})
 
 	for _, w := range []worker.Worker{workflowWorker, controlWorker, toolWorker} {
 		if err := w.Start(); err != nil {

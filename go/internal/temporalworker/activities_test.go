@@ -70,6 +70,10 @@ func (f executorStub) Execute(ctx context.Context, request *executorv1.ExecuteRe
 	return f(ctx, request)
 }
 
+func (f executorStub) ExecuteCapability(context.Context, *executorv1.ExecuteRequest, ...grpc.CallOption) (*executorv1.CapabilityResponse, error) {
+	return nil, errors.New("capability RPC is not configured in this artifact test")
+}
+
 func TestExecutorReceiptBinding(t *testing.T) {
 	for _, mutation := range []string{"none", "operation", "hash", "key", "status"} {
 		t.Run(mutation, func(t *testing.T) {

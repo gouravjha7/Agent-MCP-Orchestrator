@@ -43,4 +43,11 @@ try:
     secrets.create_secret(Name='orchestrator/local/runtime', SecretString=value)
 except secrets.exceptions.ResourceExistsException:
     secrets.put_secret_value(SecretId='orchestrator/local/runtime', SecretString=value)
-print('Local S3 bucket, SQS event queue, and Secrets Manager runtime record are ready.')
+for name, variable in [('n8n-mcp', 'N8N_MCP_TOKEN'), ('n8n-a2a', 'A2A_GATEWAY_TOKEN')]:
+    secret_id = 'orchestrator/registry/' + name
+    secret_value = json.dumps({'bearer_token': os.environ[variable]})
+    try:
+        secrets.create_secret(Name=secret_id, SecretString=secret_value)
+    except secrets.exceptions.ResourceExistsException:
+        secrets.put_secret_value(SecretId=secret_id, SecretString=secret_value)
+print('Local S3 bucket, SQS event queue, runtime record, and n8n registry credentials are ready.')

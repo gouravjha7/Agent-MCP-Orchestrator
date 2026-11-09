@@ -9,7 +9,7 @@ The local environment runs real PostgreSQL and Temporal, an S3-compatible object
 | `api` | Go API, policy/control records, command/event dispatch, reconciliation | Container service on ECS/Fargate or EKS behind an authenticated ingress |
 | `worker` | Go Temporal workflows, control activities, Rust bridge | Separate ECS/EKS worker deployment |
 | `agent` | Python PydanticAI activity; deterministic model by default | Separate worker deployment with scoped model credentials |
-| `executor` | Rust gRPC service executing approved artifact PUTs | Isolated service with workload identity and controlled egress |
+| `executor` | Rust gRPC service executing approved artifact PUTs and bounded MCP calls | Isolated service with workload identity and controlled egress |
 | `postgres` | Runs, model attempts/results, approvals, operations, outboxes | Amazon RDS PostgreSQL with backups and HA |
 | `temporal` + `temporal-postgres` | Durable scheduling/history and its own database | Temporal Cloud, or qualified self-hosted Temporal with supported persistence |
 | `object-store` | Persistent S3-compatible bucket | Private Amazon S3 bucket |
@@ -17,6 +17,9 @@ The local environment runs real PostgreSQL and Temporal, an S3-compatible object
 | `aws-init` | Idempotent bucket, queue, runtime-record creation | Reviewed infrastructure provisioning and workload configuration |
 | `temporal-ui` | Local workflow inspection | Authenticated operator UI |
 | `fixture-mcp` + `fixture-a2a` | Protocol discovery fixtures | Operator-approved MCP services and A2A agents |
+| `n8n` + `n8n-init` | Visual editor, native MCP workflows, authenticated agent webhook, idempotent bootstrap | Application container deployments |
+| `n8n-postgres` | n8n workflow, credential, and execution persistence | Separate RDS PostgreSQL database |
+| `n8n-a2a` | Python A2A gateway; tasks persist through Go control in application PostgreSQL | Authenticated agent service |
 
 This maps service contracts and failure boundaries. Docker networking does not reproduce VPCs, IAM evaluation, KMS, AZ failures, managed backups, or AWS operational limits. PostgreSQL containers exercise the database protocol, not the managed RDS control plane. Production infrastructure is not provisioned by this repository.
 
@@ -40,7 +43,7 @@ python3 scripts/demo.py artifact RUN_ID --output report.md
 
 Before approval, inspect the returned report under `approval.content`. The run remains `WAITING_APPROVAL` until an explicit decision or its deadline. `deny RUN_ID` rejects the current action; `cancel RUN_ID` requests cancellation. A report is downloadable only after the operation's bytes have been verified in object storage.
 
-The API listens on `127.0.0.1:18080`; Temporal UI listens on `127.0.0.1:8088`. Override `API_PORT` or `TEMPORAL_UI_PORT` in `.env` if needed. The UI has no application login and is intended for local use. Databases, AWS emulators, Temporal gRPC, worker health ports, and Rust gRPC have no host port mappings.
+The API listens on `127.0.0.1:18080`; Temporal UI listens on `127.0.0.1:8088`; the n8n editor listens on `127.0.0.1:5678`. Override the corresponding ports in `.env` if needed. Temporal UI has no application login; n8n requires initial owner setup. All are intended for local use. Databases, the A2A gateway, AWS emulators, Temporal gRPC, worker health ports, and Rust gRPC have no host port mappings.
 
 `scripts/dev-env.py` creates `.env` with random, separate credentials and restrictive file permissions. It preserves an existing file. Public commands use `ORCH_API_KEY`; control activities and executor callbacks have distinct internal tokens. Credentials and presigned URLs are not printed by the demo helper. These credentials represent development service identities, not production OIDC/IAM authentication. The local tenant is `local-team`.
 
@@ -59,11 +62,11 @@ The one implemented write is idempotent because every retry PUTs the same bytes 
 
 ## Persistence and restart behavior
 
-Named volumes retain application PostgreSQL, Temporal PostgreSQL, and S3 objects. `make down` removes containers and the Compose network while retaining those volumes. `make up` recreates the services. Keep `.env` with the volumes so database and object-store credentials remain consistent.
+Named volumes retain application PostgreSQL, Temporal PostgreSQL, n8n PostgreSQL/configuration, and S3 objects. `make down` removes containers and the Compose network while retaining those volumes. `make up` recreates the services. Keep `.env` with the volumes so database credentials and n8n's encryption key remain consistent.
 
 Moto state is ephemeral. Restarting its container loses its SQS backlog and runtime metadata. Run `docker compose run --rm aws-init` after a standalone Moto restart to recreate those resources. Starting the full stack with `make up` reruns the bootstrap service. Already marked published events are not automatically re-enqueued after emulator data loss; they remain available through the database event API. This emulator does not establish SQS durability guarantees.
 
-The Secrets Manager record contains non-secret runtime metadata and is read during Go startup to exercise the API integration. Local service credentials still come from `.env`; production secret retrieval, rotation, IAM policies, and workload identity are future work.
+Secrets Manager stores non-secret runtime metadata and scoped n8n MCP/A2A bearer records, seeded from `.env`. The Go registry/execution control resolves those references only when needed. Local service credentials still come from `.env`; production rotation, IAM policies, and workload identity are future work.
 
 Do not remove volumes unless you intend to erase local runs and artifacts. There is no destructive reset in the Makefile. There is no migration upgrade system yet: application startup installs an initial `CREATE TABLE IF NOT EXISTS` schema. Future schema changes require explicit versioned migrations before use with existing data.
 
@@ -101,4 +104,4 @@ Each attempt permits one provider request; transport retries and schema-repair l
 
 The [delivery plan](delivery-plan.md) remains the release gate. Complete identity and tenant isolation, TLS/service authentication, IAM roles, private networking and egress, supported/patched release images, versioned migrations, backup/restore drills, telemetry/alerts, load qualification, Temporal worker versioning/replay tests, credential rotation, and additional failure injection. Replace local emulator endpoints with service configuration and AWS credential discovery; the current local bootstrap deliberately refuses non-local endpoints.
 
-The current workflow is fixed. [MCP/A2A registration and discovery](registry.md) are implemented, including shared catalog access and Python planning context. Registered tool execution and A2A task delegation remain separate work. Definition compilation, generic graphs, parallel branches, child agents, retrieval, arbitrary code execution, production evaluation pipelines, and alternative durable backends are not implemented. Restate remains the next candidate for a separately qualified backend; a run must have one durable execution owner.
+The workflows remain fixed. [MCP/A2A registration and discovery](registry.md) provide shared catalog access and Python planning context; [n8n capability runs](n8n-integration.md) add separately approved MCP execution and A2A research delegation. Definition compilation, generic graphs, parallel branches, autonomous child agents, retrieval, arbitrary code execution, production evaluation pipelines, and alternative durable backends are not implemented. Restate remains the next candidate for a separately qualified backend; a run must have one durable execution owner.

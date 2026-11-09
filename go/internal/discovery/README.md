@@ -1,6 +1,6 @@
 # Protocol discovery client
 
-This package retrieves capability metadata for the registry. It does not execute MCP tools, send A2A messages, run agents, perform OAuth flows, or verify Agent Card signatures. Descriptions, annotations, security declarations, and schemas remain untrusted remote data.
+This package retrieves capability metadata for the registry. Discovery never executes tools or agents. The separate `CallA2A` helper performs a bounded JSON-RPC exchange only when called by the admitted capability execution path; it shares the endpoint/DNS policy, rejects reflected credentials, and never retries. MCP execution lives in Rust. OAuth flows and Agent Card signature verification are not implemented. Descriptions, annotations, security declarations, and schemas remain untrusted remote data.
 
 ```go
 client, err := discovery.NewClient([]string{"https://tools.example.com", "https://agents.example.com"})
@@ -18,7 +18,7 @@ The bearer value is optional, is sent only to the configured discovery endpoint,
 | A2A `1.0` | Fetch explicit Agent Card URL; normalize skills, capabilities, modes, security declarations, and ordered `supportedInterfaces` |
 | A2A `0.3` | Normalize legacy `url`/`preferredTransport`/`additionalInterfaces` card shape; accept `0.3.0` release spelling |
 
-MCP accepts JSON responses and request-scoped SSE, ending discovery as soon as the matching JSON-RPC response arrives. Earlier MCP versions, stdio, legacy HTTP+SSE, and automatic version fallback are unsupported. A2A interface URLs must be absolute HTTP(S) URLs even for an advertised gRPC binding; endpoint execution is outside this package.
+MCP accepts JSON responses and request-scoped SSE, ending discovery as soon as the matching JSON-RPC response arrives. Earlier MCP discovery versions, stdio, legacy HTTP+SSE, and automatic version fallback are unsupported. A2A interface URLs must be absolute HTTP(S) URLs even for an advertised gRPC binding. The execution control currently selects only 0.3 JSON-RPC interfaces.
 
 All target and advertised interface origins must match the operator allowlist, including scheme and port. Userinfo, query strings, fragments, redirects, and environment proxies are disabled. Link-local, multicast, and unspecified IPs are rejected before dialing, including addresses returned by DNS. Explicitly approved private addresses and loopback support local containers and tests. The allowlist trusts the operator's DNS and services; it is not a replacement for network egress policy.
 

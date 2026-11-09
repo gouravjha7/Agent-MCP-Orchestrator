@@ -4,6 +4,7 @@ option go_package = "orchestrator/gen/executor/v1;executorv1";
 
 service Executor {
   rpc Execute(ExecuteRequest) returns (ExecuteResponse);
+  rpc ExecuteCapability(ExecuteRequest) returns (CapabilityResponse);
 }
 
 message ExecuteRequest {
@@ -18,4 +19,10 @@ message ExecuteResponse {
   string artifact_key = 2;
   string content_sha256 = 3;
   string status = 4;
+}
+
+message CapabilityResponse {
+  string operation_id = 1;
+  string status = 2;
+  string result_json = 3;
 }

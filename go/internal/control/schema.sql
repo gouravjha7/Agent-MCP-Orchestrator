@@ -73,3 +73,12 @@ CREATE TABLE IF NOT EXISTS registration_events (
 );
 CREATE INDEX IF NOT EXISTS registrations_refresh ON registrations(next_refresh_at) WHERE enabled;
 CREATE INDEX IF NOT EXISTS registration_events_lookup ON registration_events(tenant_id,registration_id,created_at);
+
+CREATE TABLE IF NOT EXISTS capability_operations (
+ operation_id TEXT PRIMARY KEY REFERENCES operations(id),
+ registration_id TEXT NOT NULL REFERENCES registrations(id),
+ kind TEXT NOT NULL CHECK(kind IN ('mcp','a2a')),
+ capability_id TEXT NOT NULL, snapshot_digest TEXT NOT NULL,
+ arguments JSONB NOT NULL, outcome TEXT NOT NULL DEFAULT '',
+ result JSONB, error_code TEXT NOT NULL DEFAULT ''
+);

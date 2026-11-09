@@ -97,6 +97,10 @@ func New(ctx context.Context, c Config) (*Server, error) {
 		db.Close()
 		return nil, err
 	}
+	if _, err = db.Exec(ctx, a2aSchema); err != nil {
+		db.Close()
+		return nil, err
+	}
 	temporal, err := client.Dial(client.Options{HostPort: c.TemporalAddress, Namespace: c.Namespace})
 	if err != nil {
 		db.Close()
@@ -128,6 +132,8 @@ func (s *Server) Routes() http.Handler {
 				token = s.Config.ControlToken
 			case "executor":
 				token = s.Config.ExecutorControlToken
+			case "a2a-gateway":
+				token = s.Config.A2AControlToken
 			case "catalog":
 				token = s.Config.DiscoveryToken
 				if s.Config.APIKey != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.Config.APIKey)) == 1 {
@@ -168,6 +174,7 @@ func (s *Server) Routes() http.Handler {
 		return nil
 	})
 	bind("POST /v1/runs", "public", s.createRun)
+	bind("POST /v1/capability-runs", "public", s.createCapabilityRun)
 	bind("GET /v1/runs/{run}", "public", s.getRun)
 	bind("POST /v1/runs/{run}/approval", "public", s.approve)
 	bind("POST /v1/runs/{run}/cancel", "public", s.cancelRun)
@@ -179,6 +186,10 @@ func (s *Server) Routes() http.Handler {
 	bind("POST /internal/model-turns/commit", "control", s.commit)
 	bind("POST /internal/operations/{operation}/claim", "executor", s.claim)
 	bind("POST /internal/operations/{operation}/complete", "executor", s.complete)
+	bind("POST /internal/capability-operations/{operation}/claim", "executor", s.claimRemote)
+	bind("POST /internal/capability-operations/{operation}/complete", "executor", s.completeRemote)
+	bind("POST /internal/capability-operations/{operation}/delegate", "control", s.delegateRemote)
+	s.bindA2ARoutes(bind)
 	bind("POST /v1/registry/{kind}", "public", s.register)
 	bind("GET /v1/registry/{kind}", "public", s.listRegistrations)
 	bind("GET /v1/registry/{kind}/{registration}", "public", s.getRegistration)
@@ -404,16 +415,24 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var approval *Operation
+	var capability *capabilityRecord
 	o, err := readOperation(r.Context(), s.DB, run.ID)
 	if err == nil {
 		approval = &o
+		c, e := readCapability(r.Context(), s.DB, o.ID)
+		if e == nil {
+			capability = &c
+		} else if !errors.Is(e, pgx.ErrNoRows) {
+			return e
+		}
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
 	write(w, 200, struct {
 		Run
-		Approval *Operation `json:"approval,omitempty"`
-	}{run, approval})
+		Approval   *Operation        `json:"approval,omitempty"`
+		Capability *capabilityRecord `json:"capability,omitempty"`
+	}{run, approval, capability})
 	return nil
 }
 func (s *Server) getEvents(w http.ResponseWriter, r *http.Request) error {
@@ -454,6 +473,9 @@ func (s *Server) getArtifact(w http.ResponseWriter, r *http.Request) error {
 	}
 	if o.State != "SUCCEEDED" {
 		return problem(409, "artifact has not been committed")
+	}
+	if o.ArtifactKey == "" {
+		return problem(409, "capability results are available in run status")
 	}
 	body, err := s.Cloud.ReadArtifact(r.Context(), o.ArtifactKey)
 	if err != nil {
@@ -830,6 +852,9 @@ func (s *Server) claim(w http.ResponseWriter, r *http.Request) error {
 	}
 	if o.ID != r.PathValue("operation") || o.ActionDigest != in.Digest {
 		return problem(409, "operation binding mismatch")
+	}
+	if o.ArtifactKey == "" {
+		return problem(409, "operation requires the capability executor")
 	}
 	if o.State == "SUCCEEDED" {
 		write(w, 200, map[string]string{"state": "completed", "artifact_key": o.ArtifactKey, "content_sha256": o.ContentSHA})

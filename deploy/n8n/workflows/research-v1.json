@@ -1,0 +1,299 @@
+[
+  {
+    "id": "orchResearchV1",
+    "name": "Orchestrator Research v1 (deterministic)",
+    "active": false,
+    "nodes": [
+      {
+        "id": "research-input",
+        "name": "Research Input",
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1.1,
+        "parameters": {
+          "workflowInputs": {
+            "values": [
+              {
+                "name": "topic",
+                "type": "string"
+              },
+              {
+                "name": "operation_id",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "position": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "research-output",
+        "name": "Research Result",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "parameters": {
+          "assignments": {
+            "assignments": [
+              {
+                "id": "topic",
+                "name": "topic",
+                "value": "={{ $json.topic }}",
+                "type": "string"
+              },
+              {
+                "id": "summary",
+                "name": "summary",
+                "value": "={{ \"Deterministic n8n research summary for: \" + $json.topic + \". This local demonstration does not perform web research or use a language model.\" }}",
+                "type": "string"
+              },
+              {
+                "id": "source",
+                "name": "source",
+                "value": "n8n",
+                "type": "string"
+              },
+              {
+                "id": "mode",
+                "name": "mode",
+                "value": "deterministic",
+                "type": "string"
+              },
+              {
+                "id": "operation",
+                "name": "operation_id",
+                "value": "={{ $json.operation_id }}",
+                "type": "string"
+              }
+            ]
+          },
+          "options": {}
+        },
+        "position": [
+          260,
+          0
+        ]
+      }
+    ],
+    "connections": {
+      "Research Input": {
+        "main": [
+          [
+            {
+              "node": "Research Result",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1",
+      "executionTimeout": 40,
+      "saveDataErrorExecution": "all",
+      "saveDataSuccessExecution": "all"
+    },
+    "pinData": {}
+  },
+  {
+    "id": "orchMcpToolsV1",
+    "name": "Orchestrator MCP Tools v1",
+    "active": false,
+    "nodes": [
+      {
+        "id": "mcp-trigger",
+        "name": "Orchestrator Tools v1",
+        "type": "@n8n/n8n-nodes-langchain.mcpTrigger",
+        "typeVersion": 2,
+        "parameters": {
+          "path": "orchestrator-tools-v1",
+          "authentication": "bearerAuth"
+        },
+        "position": [
+          0,
+          0
+        ],
+        "webhookId": "orchestrator-tools-v1",
+        "credentials": {
+          "httpBearerAuth": {
+            "id": "orchMcpBearerV1",
+            "name": "Orchestrator MCP v1"
+          }
+        }
+      },
+      {
+        "id": "research-tool",
+        "name": "research_summary",
+        "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+        "typeVersion": 2,
+        "parameters": {
+          "name": "research_summary",
+          "description": "Return a deterministic read-only summary for a topic. No web access or model calls. Release v1.",
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "value": "orchResearchV1",
+            "mode": "id"
+          },
+          "workflowInputs": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "topic": "={{ $fromAI('topic', 'Research topic', 'string') }}",
+              "operation_id": "={{ $fromAI('operation_id', 'Stable orchestrator operation identifier', 'string') }}"
+            },
+            "matchingColumns": [],
+            "schema": [
+              {
+                "id": "topic",
+                "displayName": "topic",
+                "required": true,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string",
+                "removed": false
+              },
+              {
+                "id": "operation_id",
+                "displayName": "operation_id",
+                "required": true,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string",
+                "removed": false
+              }
+            ],
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": false
+          }
+        },
+        "position": [
+          240,
+          180
+        ]
+      }
+    ],
+    "connections": {
+      "research_summary": {
+        "ai_tool": [
+          [
+            {
+              "node": "Orchestrator Tools v1",
+              "type": "ai_tool",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1",
+      "executionTimeout": 40,
+      "saveDataErrorExecution": "all",
+      "saveDataSuccessExecution": "all"
+    },
+    "pinData": {}
+  },
+  {
+    "id": "orchAgentHookV1",
+    "name": "Orchestrator A2A Research Webhook v1",
+    "active": false,
+    "nodes": [
+      {
+        "id": "agent-webhook",
+        "name": "Agent Webhook",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2,
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "orchestrator-research-v1",
+          "authentication": "headerAuth",
+          "responseMode": "lastNode",
+          "responseData": "firstEntryJson",
+          "options": {}
+        },
+        "position": [
+          0,
+          0
+        ],
+        "webhookId": "orchestrator-research-v1",
+        "credentials": {
+          "httpHeaderAuth": {
+            "id": "orchWebhookV1",
+            "name": "Orchestrator Webhook v1"
+          }
+        }
+      },
+      {
+        "id": "agent-result",
+        "name": "Research Result",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "parameters": {
+          "assignments": {
+            "assignments": [
+              {
+                "id": "topic",
+                "name": "topic",
+                "value": "={{ $json.body.topic }}",
+                "type": "string"
+              },
+              {
+                "id": "summary",
+                "name": "summary",
+                "value": "={{ \"Deterministic n8n research summary for: \" + $json.body.topic + \". This local demonstration does not perform web research or use a language model.\" }}",
+                "type": "string"
+              },
+              {
+                "id": "source",
+                "name": "source",
+                "value": "n8n",
+                "type": "string"
+              },
+              {
+                "id": "mode",
+                "name": "mode",
+                "value": "deterministic",
+                "type": "string"
+              },
+              {
+                "id": "operation",
+                "name": "operation_id",
+                "value": "={{ $json.body.operation_id }}",
+                "type": "string"
+              }
+            ]
+          },
+          "options": {}
+        },
+        "position": [
+          260,
+          0
+        ]
+      }
+    ],
+    "connections": {
+      "Agent Webhook": {
+        "main": [
+          [
+            {
+              "node": "Research Result",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1",
+      "executionTimeout": 40,
+      "saveDataErrorExecution": "all",
+      "saveDataSuccessExecution": "all"
+    },
+    "pinData": {}
+  }
+]

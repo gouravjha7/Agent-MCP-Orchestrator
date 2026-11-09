@@ -94,6 +94,7 @@ impl Harness {
             control_token: CONTROL_TOKEN.into(),
             executor_token: EXECUTOR_TOKEN.into(),
             upload_allowed_host: address.to_string(),
+            mcp_allowed_origins: vec![],
         })
         .unwrap();
         Self {

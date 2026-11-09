@@ -11,7 +11,10 @@ pub mod proto {
     tonic::include_proto!("orchestrator.executor.v1");
 }
 
-use proto::{executor_server::Executor, ExecuteRequest, ExecuteResponse};
+use proto::{executor_server::Executor, CapabilityResponse, ExecuteRequest, ExecuteResponse};
+
+mod capability;
+mod mcp;
 
 pub const MAX_CONTENT_BYTES: usize = 32 * 1024;
 const MAX_CONTROL_RESPONSE_BYTES: usize = 256 * 1024; // Accounts for JSON escaping.
@@ -25,6 +28,7 @@ pub struct Config {
     pub control_token: String,
     pub executor_token: String,
     pub upload_allowed_host: String,
+    pub mcp_allowed_origins: Vec<Url>,
 }
 
 impl Config {
@@ -57,6 +61,14 @@ impl Config {
         {
             return Err("UPLOAD_ALLOWED_HOST must be a lowercase hostname:port authority");
         }
+        if self.mcp_allowed_origins.len() > 32
+            || self
+                .mcp_allowed_origins
+                .iter()
+                .any(|url| !mcp::valid_origin(url))
+        {
+            return Err("MCP_ALLOWED_ORIGINS must contain at most 32 HTTP(S) origins");
+        }
         Ok(())
     }
 }
@@ -66,6 +78,7 @@ pub struct BoundedExecutor {
     config: Config,
     client: Client,
     slots: Arc<Semaphore>,
+    capability_slots: Arc<Semaphore>,
 }
 
 impl BoundedExecutor {
@@ -83,6 +96,7 @@ impl BoundedExecutor {
             config,
             client,
             slots: Arc::new(Semaphore::new(32)),
+            capability_slots: Arc::new(Semaphore::new(8)),
         })
     }
 
@@ -109,10 +123,21 @@ impl BoundedExecutor {
         action: &str,
         body: &T,
     ) -> Result<R, Status> {
+        self.control_post_route("operations", operation_id, action, body)
+            .await
+    }
+
+    async fn control_post_route<T: Serialize, R: DeserializeOwned>(
+        &self,
+        route: &str,
+        operation_id: &str,
+        action: &str,
+        body: &T,
+    ) -> Result<R, Status> {
         let url = self
             .config
             .control_url
-            .join(&format!("/internal/operations/{operation_id}/{action}"))
+            .join(&format!("/internal/{route}/{operation_id}/{action}"))
             .map_err(|_| Status::internal("control URL configuration invalid"))?;
         let response = self
             .client
@@ -215,6 +240,37 @@ impl BoundedExecutor {
 
 #[tonic::async_trait]
 impl Executor for BoundedExecutor {
+    async fn execute_capability(
+        &self,
+        request: Request<ExecuteRequest>,
+    ) -> Result<Response<CapabilityResponse>, Status> {
+        self.authenticate(&request)?;
+        let input = request.into_inner();
+        validate_request(&input)?;
+        let _slot = self
+            .capability_slots
+            .try_acquire()
+            .map_err(|_| Status::resource_exhausted("capability executor capacity exhausted"))?;
+        let run_id = input.run_id.clone();
+        let operation_id = input.operation_id.clone();
+        let result = tokio::time::timeout(
+            Duration::from_secs(55),
+            self.execute_capability_inner(input),
+        )
+        .await
+        .map_err(|_| Status::deadline_exceeded("capability executor time limit exceeded"))?;
+        match result {
+            Ok(response) => {
+                tracing::info!(%run_id, %operation_id, status = %response.status, "capability operation finished");
+                Ok(Response::new(response))
+            }
+            Err(status) => {
+                tracing::warn!(%run_id, %operation_id, code = ?status.code(), "capability operation failed");
+                Err(status)
+            }
+        }
+    }
+
     async fn execute(
         &self,
         request: Request<ExecuteRequest>,

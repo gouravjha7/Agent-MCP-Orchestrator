@@ -34,7 +34,9 @@ Exit evidence: no write occurs without an applicable authorization record; appro
 
 ## Phase 3: bounded multi-agent execution and MCP
 
-Implemented increment: persistent MCP/A2A registration, bounded protocol discovery, schema/metadata snapshots, scoped credential references, background/manual refresh, enable/disable controls, shared REST/MCP catalog access, and Python planning-context integration. See the [registry guide](registry.md). This does not implement registered business tool execution, A2A task dispatch, or the bounded child/parallel execution gates below.
+Implemented registry increment: persistent MCP/A2A registration, bounded protocol discovery, schema/metadata snapshots, scoped credential references, background/manual refresh, enable/disable controls, shared REST/MCP catalog access, and Python planning-context integration. See the [registry guide](registry.md). Registry access alone does not authorize execution; the bounded child/parallel execution gates below remain open.
+
+Implemented n8n increment: a visual workflow service, native MCP tool exposure, a persistent Python A2A gateway, and approved capability runs through Temporal. The [integration guide](n8n-integration.md) defines container ownership, publication/discovery, retry and approval boundaries, and remaining production work. This is a bounded deterministic path; general agent execution, automatic release publication, and opaque internal workflow effects still need qualification.
 
 Implement bounded children, capability intersection, shared reservations, parallel branches, deterministic merges, and child cancellation. Add MCP lifecycle/discovery, schema/name pinning, secret isolation, timeouts, and an adapter conformance suite.
 

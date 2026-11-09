@@ -44,7 +44,7 @@ func NewActivities(controlURL, controlToken, executorAddress, executorToken stri
 	conn, err := grpc.NewClient(executorAddress,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithDisableRetry(),
-		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(64<<10), grpc.MaxCallSendMsgSize(64<<10)),
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(256<<10), grpc.MaxCallSendMsgSize(64<<10)),
 	)
 	if err != nil {
 		return nil, errors.New("could not configure executor connection")
@@ -157,11 +157,11 @@ func (a *Activities) post(ctx context.Context, path string, payload, output any)
 	if output == nil {
 		return nil
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, (64<<10)+1))
+	data, err := io.ReadAll(io.LimitReader(response.Body, (256<<10)+1))
 	if err != nil {
 		return temporal.NewApplicationError("Control response could not be read.", "ControlUnavailable")
 	}
-	if len(data) > 64<<10 || json.Unmarshal(data, output) != nil {
+	if len(data) > 256<<10 || json.Unmarshal(data, output) != nil {
 		return reject("Invalid control response.", "ControlProtocolError")
 	}
 	return nil
