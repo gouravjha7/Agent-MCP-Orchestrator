@@ -181,3 +181,6 @@ These are architectural influences. The first release does not install every fra
 8. [n8n integration](docs/n8n-integration.md): visual MCP tool creation, a persistent A2A gateway, shared discovery, approved execution, and remaining production work.
 
 The example is a design fixture, not an executable SDK configuration. It uses placeholder registry references. The local implementation proves a narrower end-to-end path; production readiness requires the remaining implementation and validation described in the delivery plan.
+
+## License
+Released under the [MIT License](LICENSE).
